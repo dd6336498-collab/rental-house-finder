@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rental House Finder</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: Arial, sans-serif; background: #f2f5f9; color: #222; }
+.header { color: #000; padding: 20px; text-align: center; }
+.header h2 { margin-bottom: 6px; }
+.container { width: 95%; margin: 20px auto; }
+.map-card { background: #fff; padding: 15px; border-radius: 10px; }
+.map-title { font-size: 20px; margin-bottom: 15px; color: #000; }
+.filters { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto auto; gap: 10px; align-items: end; margin-bottom: 14px; }
+.filters label { display: grid; gap: 6px; font-size: 13px; color: #444; font-weight: 600; }
+input, select { width: 100%; min-width: 0; padding: 10px; border: 1px solid #cbd3dc; border-radius: 6px; font: inherit; background: #fff; }
+button { border: 0; border-radius: 6px; padding: 11px 14px; background: #1769aa; color: #fff; font-weight: 600; cursor: pointer; }
+button:hover { background: #105486; }
+button.secondary { background: #e8edf3; color: #263746; border: 1px solid #d5dde6; }
+button.secondary:hover { background: #dce5ee; }
+.map-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 0; font-size: 14px; color: #555; }
+#map { width: 100%; height: 550px; border-radius: 8px; border: 1px solid #ddd; z-index: 1; }
+.map-info { padding: 15px 0 5px; font-size: 14px; color: #555; }
+.status { display: inline-block; margin-top: 10px; padding: 8px 12px; background: #e4f6e9; color: #16833b; border-radius: 5px; }
+.listing-section { margin-top: 24px; }
+.listing-section h3 { margin-bottom: 12px; font-size: 18px; }
+.listing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.listing { border: 1px solid #e0e5eb; border-radius: 8px; padding: 13px; background: #fff; }
+.listing h4 { margin-bottom: 7px; color: #173c5a; }
+.listing p { margin: 5px 0; color: #555; font-size: 14px; line-height: 1.4; }
+.listing .rent { color: #16833b; font-weight: 700; font-size: 16px; }
+.listing button { margin-top: 9px; padding: 8px 11px; }
+.demo-note { margin-top: 18px; color: #777; font-size: 12px; }
+.popup-title { font-weight: 700; margin-bottom: 5px; }
+@media (max-width: 900px) { .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .container { width: 100%; padding: 10px; margin: 10px auto; }
+  .map-card { padding: 12px; }
+  #map { height: 450px; }
+  .filters { grid-template-columns: 1fr; }
+  .map-actions { align-items: flex-start; flex-direction: column; }
+}
+
+</style>
+</head>
+<body>
+  <header class="header">
+    <h2>Rental House Finder System</h2>
+    <p>Find Rental Houses Near You</p>
+  </header>
+
+  <main class="container">
+    <section class="map-card">
+      <h3 class="map-title">Rental House Location Map</h3>
+
+      <form class="filters" id="filterForm">
+        <label>Location
+          <input id="locationInput" type="search" placeholder="Example: Tambaram, Chennai">
+        </label>
+        <label>Minimum rent (₹)
+          <input id="minRent" type="number" min="0" placeholder="0">
+        </label>
+        <label>Maximum rent (₹)
+          <input id="maxRent" type="number" min="0" placeholder="25000">
+        </label>
+        <label>Bedrooms
+          <select id="bedrooms">
+            <option value="all">Any</option>
+            <option value="1">1 BHK</option>
+            <option value="2">2 BHK</option>
+            <option value="3">3 BHK</option>
+          </select>
+        </label>
+        <button type="submit">Search Houses</button>
+        <button type="button" class="secondary" id="resetButton">Reset</button>
+      </form>
+
+      <div class="map-actions">
+        <button type="button" class="secondary" id="locateButton">Use my current location</button>
+        <span id="resultCount" aria-live="polite">Loading rental listings...</span>
+      </div>
+
+      <div id="map" aria-label="Map showing rental house locations"></div>
+
+      <div class="map-info">
+        <p>Map Provider: OpenStreetMap</p>
+        <p id="mapStatus" class="status" role="status">Loading Map...</p>
+      </div>
+
+      <section class="listing-section">
+        <h3>Available Rental Houses</h3>
+        <div id="listingResults" class="listing-grid"></div>
+      </section>
+      <p class="demo-note">Demo project: the properties and contact numbers are sample data, not verified live listings.</p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getDatabase, ref, onValue } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+// Firebase web-app configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyDPl3RIIdJrasd96bqwY1EWdW3pSpHh32A",
+  authDomain: "rental-house-6e120.firebaseapp.com",
+  databaseURL: "https://rental-house-6e120-default-rtdb.firebaseio.com",
+  projectId: "rental-house-6e120",
+  storageBucket: "rental-house-6e120.firebasestorage.app",
+  messagingSenderId: "736289239214",
+  appId: "1:736289239214:web:c18f068cdf7ea16ee7fd3f",
+  measurementId: "G-BGDKMVMGVQ"
+};
+
+const sampleHouses = [
+  { id: 1, title: 'Bright 1 BHK House', area: 'Tambaram', address: 'Near Tambaram Railway Station, Chennai', rent: 9000, bedrooms: 1, lat: 12.9249, lng: 80.1000, phone: '90000 11111' },
+  { id: 2, title: 'Family 2 BHK Apartment', area: 'Chromepet', address: 'Near Chromepet Bus Stand, Chennai', rent: 16000, bedrooms: 2, lat: 12.9516, lng: 80.1462, phone: '90000 22222' },
+  { id: 3, title: 'Spacious 3 BHK Flat', area: 'Velachery', address: 'Velachery Main Road, Chennai', rent: 26000, bedrooms: 3, lat: 12.9750, lng: 80.2212, phone: '90000 33333' },
+  { id: 4, title: 'Compact 1 BHK Portion', area: 'Pallavaram', address: 'Near Pallavaram Market, Chennai', rent: 8500, bedrooms: 1, lat: 12.9675, lng: 80.1491, phone: '90000 44444' },
+  { id: 5, title: 'Modern 2 BHK House', area: 'Medavakkam', address: 'Medavakkam Main Road, Chennai', rent: 18000, bedrooms: 2, lat: 12.9172, lng: 80.1927, phone: '90000 55555' },
+  { id: 6, title: 'Large 3 BHK Home', area: 'Perungudi', address: 'Near Perungudi MRTS, Chennai', rent: 30000, bedrooms: 3, lat: 12.9600, lng: 80.2450, phone: '90000 66666' }
+];
+
+const map = L.map('map').setView([13.012, 80.18], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+const markerLayer = L.layerGroup().addTo(map);
+const listingResults = document.getElementById('listingResults');
+const resultCount = document.getElementById('resultCount');
+const mapStatus = document.getElementById('mapStatus');
+let houses = [];
+let visibleHouses = [];
+
+function formatRent(amount) {
+  return `₹${Number(amount).toLocaleString('en-IN')} / month`;
+}
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+}
+function validHouse(item, key) {
+  const house = { ...item, id: item.id ?? key };
+  house.rent = Number(house.rent);
+  house.bedrooms = Number(house.bedrooms);
+  house.lat = Number(house.lat);
+  house.lng = Number(house.lng);
+  return house.title && house.area && house.address &&
+    Number.isFinite(house.rent) && Number.isFinite(house.bedrooms) &&
+    Number.isFinite(house.lat) && Number.isFinite(house.lng);
+}
+function showHouseDetails(house) {
+  const phone = String(house.phone || '');
+  return `<div class="popup-title">${escapeHTML(house.title)}</div>
+    <div>${escapeHTML(house.area)}, Chennai</div>
+    <strong>${formatRent(house.rent)}</strong><br>
+    ${house.bedrooms} BHK<br>
+    ${phone ? `<a href="tel:${escapeHTML(phone.replace(/\\s/g, ''))}">Call: ${escapeHTML(phone)}</a>` : 'Contact details unavailable'}`;
+}
+function renderHouses(items) {
+  markerLayer.clearLayers();
+  listingResults.innerHTML = '';
+  items.forEach(house => {
+    L.marker([house.lat, house.lng]).addTo(markerLayer).bindPopup(showHouseDetails(house));
+    const card = document.createElement('article');
+    card.className = 'listing';
+    card.innerHTML = `
+      <h4>${escapeHTML(house.title)}</h4>
+      <p>${escapeHTML(house.address)}</p>
+      <p class="rent">${formatRent(house.rent)}</p>
+      <p>${house.bedrooms} BHK · ${escapeHTML(house.area)}</p>
+      <p>Contact: ${escapeHTML(house.phone || 'Not provided')}</p>
+      <button type="button" data-house-id="${escapeHTML(house.id)}">Show on map</button>`;
+    listingResults.appendChild(card);
+  });
+  resultCount.textContent = `${items.length} rental ${items.length === 1 ? 'house' : 'houses'} found`;
+  if (!items.length) {
+    listingResults.innerHTML = '<p>No houses match your filters. Try another location or rent range.</p>';
+  } else {
+    map.fitBounds(L.latLngBounds(items.map(h => [h.lat, h.lng])), { padding: [35, 35], maxZoom: 13 });
+  }
+}
+function applyFilters(event) {
+  if (event) event.preventDefault();
+  const location = document.getElementById('locationInput').value.trim().toLowerCase();
+  const minValue = document.getElementById('minRent').value;
+  const maxValue = document.getElementById('maxRent').value;
+  const minRent = minValue === '' ? 0 : Number(minValue);
+  const maxRent = maxValue === '' ? Infinity : Number(maxValue);
+  const bedrooms = document.getElementById('bedrooms').value;
+  visibleHouses = houses.filter(house => {
+    const matchesLocation = !location || `${house.area} ${house.address}`.toLowerCase().includes(location);
+    return matchesLocation && house.rent >= minRent && house.rent <= maxRent &&
+      (bedrooms === 'all' || house.bedrooms === Number(bedrooms));
+  });
+  renderHouses(visibleHouses);
+}
+document.getElementById('filterForm').addEventListener('submit', applyFilters);
+document.getElementById('resetButton').addEventListener('click', () => {
+  document.getElementById('filterForm').reset();
+  visibleHouses = [...houses];
+  renderHouses(visibleHouses);
+  map.setView([13.012, 80.18], 11);
+});
+listingResults.addEventListener('click', event => {
+  const button = event.target.closest('button[data-house-id]');
+  if (!button) return;
+  const house = houses.find(item => String(item.id) === button.dataset.houseId);
+  if (!house) return;
+  map.setView([house.lat, house.lng], 16);
+  markerLayer.eachLayer(marker => {
+    if (marker.getLatLng().lat === house.lat && marker.getLatLng().lng === house.lng) marker.openPopup();
+  });
+});
+document.getElementById('locateButton').addEventListener('click', () => {
+  if (!navigator.geolocation) {
+    mapStatus.textContent = 'Geolocation is not supported by this browser.';
+    return;
+  }
+  mapStatus.textContent = 'Finding your location...';
+  navigator.geolocation.getCurrentPosition(position => {
+    const latlng = [position.coords.latitude, position.coords.longitude];
+    map.setView(latlng, 14);
+    L.marker(latlng).addTo(map).bindPopup('Your current location').openPopup();
+    mapStatus.textContent = 'Your location found.';
+  }, () => {
+    mapStatus.textContent = 'Unable to access your location. Allow location permission and try again.';
+  }, { enableHighAccuracy: true, timeout: 10000 });
+});
+
+try {
+  const app = initializeApp(firebaseConfig);
+  const database = getDatabase(app);
+  mapStatus.textContent = 'Connecting to Firebase...';
+  // Listings are read in real time from Realtime Database /rentalHouses.
+  onValue(ref(database, 'rentalHouses'), snapshot => {
+    const data = snapshot.val();
+    const entries = data ? Object.entries(data) : [];
+    const loaded = entries
+      .map(([key, value]) => validHouse(value || {}, key) ? { ...value, id: value.id ?? key } : null)
+      .filter(Boolean);
+    houses = loaded;
+    visibleHouses = [...houses];
+    renderHouses(visibleHouses);
+    mapStatus.textContent = loaded.length
+      ? `Connected to Firebase · ${loaded.length} listing(s) loaded`
+      : 'Connected to Firebase · No listings found at rentalHouses yet.';
+    document.querySelector('.demo-note').textContent =
+      'Listings are loaded from your Firebase Realtime Database. Verify property details and contact numbers before publishing.';
+  }, error => {
+    console.error('Firebase read error:', error);
+    houses = [...sampleHouses];
+    visibleHouses = [...houses];
+    renderHouses(visibleHouses);
+    mapStatus.textContent = `Firebase read failed: ${error.message}. Showing sample listings.`;
+  });
+} catch (error) {
+  console.error('Firebase initialization error:', error);
+  houses = [...sampleHouses];
+  visibleHouses = [...houses];
+  renderHouses(visibleHouses);
+  mapStatus.textContent = 'Firebase could not initialize. Showing sample listings.';
+}
+map.on('click', event => console.log('Selected map coordinates:', event.latlng.lat, event.latlng.lng));
+</script>
+</body>
+</html>
